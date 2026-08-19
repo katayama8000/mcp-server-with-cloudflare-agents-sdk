@@ -1,10 +1,10 @@
 # OAuth フロー
 
 このサーバーは `@cloudflare/workers-oauth-provider` によって **OAuth 2.1 の認可サーバー**として振る舞い、
-実際のユーザー認証は **GitHub に委譲**する。つまり 2 段の OAuth が入れ子になっている。
+実際のユーザー認証は **Backlog に委譲**する。つまり 2 段の OAuth が入れ子になっている。
 
 - **外側**: MCP クライアント ↔ この Worker（この Worker が認可サーバー / 保護リソース）
-- **内側**: この Worker ↔ GitHub（この Worker が GitHub の OAuth クライアント）
+- **内側**: この Worker ↔ Backlog（この Worker が Backlog アプリケーションの OAuth クライアント）
 
 ## 登場人物
 
@@ -16,12 +16,12 @@ flowchart LR
 
   subgraph worker["Cloudflare Worker"]
     OP["OAuthProvider<br/>/authorize /token /register"]
-    GH["GitHubHandler<br/>src/github-handler.ts"]
+    GH["BacklogHandler<br/>src/backlog-handler.ts"]
     MCP["MyMCP (Durable Object)<br/>/mcp /sse"]
     KV[("OAUTH_KV<br/>client / grant / token")]
   end
 
-  UP["GitHub<br/>(上流 IdP)"]
+  UP["Backlog<br/>(上流 IdP)"]
   BR["ブラウザ"]
 
   CC -->|"1. 動的クライアント登録"| OP
@@ -44,8 +44,8 @@ sequenceDiagram
   participant C as MCP クライアント
   participant B as ブラウザ
   participant P as OAuthProvider<br/>(Worker)
-  participant H as GitHubHandler<br/>(Worker)
-  participant G as GitHub
+  participant H as BacklogHandler<br/>(Worker)
+  participant G as Backlog
   participant M as MyMCP<br/>(Durable Object)
 
   Note over C,P: 事前確認 — トークンを持たずに叩くと 401 が返り、<br/>認可サーバーの場所が示される
@@ -67,17 +67,17 @@ sequenceDiagram
   H-->>B: 承認画面 HTML<br/>（state に認可リクエストを埋め込む）
 
   B->>H: POST /authorize （action=approve, state）
-  H-->>B: 302 → GitHub<br/>Set-Cookie: 承認済みクライアント（HMAC 署名付き）
+  H-->>B: 302 → Backlog<br/>Set-Cookie: 承認済みクライアント（HMAC 署名付き）
 
-  Note over B,G: 内側の OAuth — ユーザー認証は GitHub が行う
-  B->>G: GET /login/oauth/authorize<br/>（scope=read:user, state）
+  Note over B,G: 内側の OAuth — ユーザー認証は Backlog が行う
+  B->>G: GET /OAuth2AccessRequest.action<br/>（response_type=code, client_id, state）
   G-->>B: ログイン & 権限確認
   B->>H: 302 → GET /callback?code=…&state=…
 
-  H->>G: POST /login/oauth/access_token<br/>（client_secret で交換）
-  G-->>H: GitHub アクセストークン
-  H->>G: GET /user （Octokit）
-  G-->>H: login / name / email
+  H->>G: POST /api/v2/oauth2/token<br/>（form-urlencoded, client_secret で交換）
+  G-->>H: Backlog アクセストークン + refresh_token
+  H->>G: GET /api/v2/users/myself<br/>（Authorization: Bearer …）
+  G-->>H: id / userId / name / mailAddress
 
   Note over H,P: grant を作成。props は暗号化して保存される
   H->>P: completeAuthorization({ userId, scope, props })
@@ -99,13 +99,13 @@ sequenceDiagram
 ## `/authorize` の分岐（承認画面のスキップ）
 
 一度承認したクライアントは、HMAC 署名付き Cookie に `client_id` が記録され、
-次回以降は承認画面を挟まずそのまま GitHub へ飛ぶ。Cookie は署名検証に失敗すると無視される。
+次回以降は承認画面を挟まずそのまま Backlog へ飛ぶ。Cookie は署名検証に失敗すると無視される。
 
 ```mermaid
 flowchart TD
   A["GET /authorize"] --> B["parseAuthRequest<br/>lookupClient"]
   B --> C{"Cookie に<br/>この client_id が<br/>あるか？"}
-  C -->|"署名 OK かつ<br/>登録済み"| G["302 → GitHub"]
+  C -->|"署名 OK かつ<br/>登録済み"| G["302 → Backlog"]
   C -->|"無い / 署名不一致 /<br/>壊れている"| D["承認画面を表示"]
   D --> E["POST /authorize"]
   E --> F{"action"}
@@ -116,26 +116,28 @@ flowchart TD
 
 ## props がツールに届くまで
 
-GitHub から取得したユーザー情報は `props` として grant に**暗号化**して保存され、
-アクセストークンに紐づいて MCP ツールまで運ばれる。GitHub を毎回叩き直す必要はない。
+Backlog から取得したユーザー情報は `props` として grant に**暗号化**して保存され、
+アクセストークンに紐づいて MCP ツールまで運ばれる。Backlog を毎回叩き直す必要はない。
 
 ```mermaid
 flowchart LR
-  A["GitHub /user<br/>login, name, email"] --> B["completeAuthorization<br/>props: { login, name,<br/>email, accessToken }"]
+  A["Backlog /api/v2/users/myself<br/>id, userId, name, mailAddress"] --> B["completeAuthorization<br/>userId: backlog-{id}<br/>props: { …, accessToken }"]
   B --> C[("OAUTH_KV<br/>grant.encryptedProps")]
   C --> D["POST /mcp<br/>Bearer トークン"]
   D --> E["OAuthProvider が<br/>トークン検証 → props 復号"]
-  E --> F["MyMCP#init()<br/>this.props.login"]
+  E --> F["MyMCP#init()<br/>this.props.userId"]
 ```
 
 `src/index.ts` の `Props` 型がこの中身を定義している:
 
 ```ts
 export type Props = {
-  login: string;
+  id: number;
+  userId: string;
   name: string;
-  email: string | null;
-  accessToken: string; // GitHub API 用。ユーザーとして GitHub を叩ける
+  mailAddress: string | null;
+  spaceUrl: string;
+  accessToken: string; // Backlog API 用。ユーザーとして Backlog を叩ける
 };
 ```
 
@@ -165,17 +167,29 @@ sequenceDiagram
 |------|------|------|
 | `/mcp` | `MyMCP.serve` | MCP (Streamable HTTP)。Bearer トークン必須 |
 | `/sse` | `MyMCP.serveSSE` | MCP (SSE, 後方互換)。Bearer トークン必須 |
-| `/authorize` | `GitHubHandler` | 承認画面 → GitHub へリダイレクト |
-| `/callback` | `GitHubHandler` | GitHub からの戻り。grant 作成 → 認可コード発行 |
+| `/authorize` | `BacklogHandler` | 承認画面 → Backlog へリダイレクト |
+| `/callback` | `BacklogHandler` | Backlog からの戻り。grant 作成 → 認可コード発行 |
 | `/token` | `OAuthProvider` | トークン発行・更新・失効 |
 | `/register` | `OAuthProvider` | 動的クライアント登録 (RFC 7591) |
 | `/.well-known/oauth-authorization-server` | `OAuthProvider` | 認可サーバーメタデータ (RFC 8414) |
 | `/.well-known/oauth-protected-resource/*` | `OAuthProvider` | 保護リソースメタデータ (RFC 9728) |
 
+## Backlog 固有の注意点
+
+- **認可リクエストに `scope` が無い** — Backlog はアプリケーション登録時の権限がそのまま使われる。
+  外側 (MCP クライアント → この Worker) の scope とは無関係
+- **スペースごとに URL が違う** — `BACKLOG_SPACE_URL`（`https://example.backlog.com` など）を
+  secret で与え、認可・トークン・API の全 URL をそこから組み立てる
+- **トークンエンドポイントは form-urlencoded** — JSON ボディでは受け付けない
+- **`userId` に数値 id を使う** — `completeAuthorization` の `userId` に `:` が入ると
+  トークン形式 (`userId:grantId:secret`) が壊れるため、`backlog-${user.id}` を使っている
+- **Backlog 側のトークンも失効する** — `props.accessToken` の有効期限は 1 時間。
+  長時間動くツールで使うなら `refresh_token` の保存とリフレッシュを別途実装する必要がある
+
 ## セキュリティ上のポイント
 
 - **PKCE 必須**: `code_challenge_method` は `S256` のみ（`allowPlainPKCE` は既定 false）
-- **`client_secret` は Worker の外に出ない**: GitHub のトークン交換はサーバー側で行う
+- **`client_secret` は Worker の外に出ない**: Backlog のトークン交換はサーバー側で行う
 - **props は暗号化されて KV に入る**: MCP クライアントからは見えない
 - **承認 Cookie は HMAC 署名付き**: `COOKIE_ENCRYPTION_KEY` で署名し、比較は定数時間
 - **Cookie は `HttpOnly` / `Secure` / `SameSite=Lax`**

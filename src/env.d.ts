@@ -2,10 +2,12 @@
 // ローカルは .dev.vars、本番は `wrangler secret put` で与える。
 // （バインディングの型は wrangler types が worker-configuration.d.ts に生成する）
 interface Env {
-  /** GitHub OAuth App の Client ID */
-  GITHUB_CLIENT_ID: string;
-  /** GitHub OAuth App の Client Secret */
-  GITHUB_CLIENT_SECRET: string;
+  /** Backlog スペースの URL 例: https://example.backlog.com */
+  BACKLOG_SPACE_URL: string;
+  /** Backlog アプリケーションの Client ID */
+  BACKLOG_CLIENT_ID: string;
+  /** Backlog アプリケーションの Client Secret */
+  BACKLOG_CLIENT_SECRET: string;
   /** 承認済みクライアント Cookie の HMAC 署名鍵 */
   COOKIE_ENCRYPTION_KEY: string;
 }

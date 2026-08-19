@@ -2,17 +2,27 @@ import { McpAgent } from "agents/mcp";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import OAuthProvider from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
-import { GitHubHandler } from "./github-handler";
+import { BacklogHandler } from "./backlog-handler";
 
-/** 認可時に GitHub から取得し、アクセストークンに暗号化して載せるユーザー情報。 */
-export type Props = {
-  login: string;
+/** Backlog の /api/v2/users/myself のレスポンス（使う分だけ）。 */
+export type BacklogUser = {
+  id: number;
+  userId: string;
   name: string;
-  email: string | null;
+  mailAddress?: string | null;
+};
+
+/** 認可時に Backlog から取得し、アクセストークンに暗号化して載せるユーザー情報。 */
+export type Props = {
+  id: number;
+  userId: string;
+  name: string;
+  mailAddress: string | null;
+  spaceUrl: string;
   accessToken: string;
 };
 
-// Cloudflare Agents SDK を使った、GitHub OAuth 認証付きの MCP サーバー。
+// Cloudflare Agents SDK を使った、Backlog OAuth 認証付きの MCP サーバー。
 // McpAgent は内部で Durable Object として動作し、状態を保持できる。
 export class MyMCP extends McpAgent<Env, unknown, Props> {
   server = new McpServer({
@@ -45,13 +55,45 @@ export class MyMCP extends McpAgent<Env, unknown, Props> {
         {
           type: "text",
           text: JSON.stringify(
-            { login: this.props?.login, name: this.props?.name, email: this.props?.email },
+            {
+              id: this.props?.id,
+              userId: this.props?.userId,
+              name: this.props?.name,
+              mailAddress: this.props?.mailAddress,
+              spaceUrl: this.props?.spaceUrl,
+            },
             null,
             2,
           ),
         },
       ],
     }));
+
+    // props.accessToken を使って、ログインユーザーとして Backlog API を叩く例。
+    this.server.tool(
+      "list_my_projects",
+      {},
+      async () => {
+        const response = await fetch(`${this.props?.spaceUrl}/api/v2/projects`, {
+          headers: { Authorization: `Bearer ${this.props?.accessToken}` },
+        });
+        if (!response.ok) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: `Backlog API エラー (${response.status})` }],
+          };
+        }
+        const projects = (await response.json()) as { projectKey: string; name: string }[];
+        return {
+          content: [
+            {
+              type: "text",
+              text: projects.map((p) => `${p.projectKey}: ${p.name}`).join("\n") || "(プロジェクトなし)",
+            },
+          ],
+        };
+      },
+    );
   }
 }
 
@@ -64,7 +106,7 @@ export default new OAuthProvider({
     // SSE transport (後方互換用)
     "/sse": MyMCP.serveSSE("/sse"),
   },
-  defaultHandler: GitHubHandler,
+  defaultHandler: BacklogHandler,
   authorizeEndpoint: "/authorize",
   tokenEndpoint: "/token",
   // MCP クライアントが自分自身を動的に登録できるようにする (RFC 7591)

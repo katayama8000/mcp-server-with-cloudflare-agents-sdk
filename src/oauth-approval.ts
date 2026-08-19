@@ -94,7 +94,7 @@ function escapeHtml(value: string): string {
  */
 export function renderApprovalDialog(options: {
   client: ClientInfo | null;
-  server: { name: string; description: string };
+  server: { name: string; description: string; upstreamName: string };
   authRequest: AuthRequest;
 }): Response {
   const clientName = options.client?.clientName || options.client?.clientId || "不明なクライアント";
@@ -135,12 +135,12 @@ export function renderApprovalDialog(options: {
       <dt>リダイレクト先</dt><dd>${escapeHtml(options.authRequest.redirectUri)}</dd>
       <dt>スコープ</dt><dd>${escapeHtml(scopes)}</dd>
     </dl>
-    <p>許可すると GitHub のログイン画面に進みます。</p>
+    <p>許可すると ${escapeHtml(options.server.upstreamName)} のログイン画面に進みます。</p>
     <form method="post" action="/authorize">
       <input type="hidden" name="state" value="${escapeHtml(state)}">
       <div class="actions">
         <button class="deny" type="submit" name="action" value="deny">拒否</button>
-        <button class="approve" type="submit" name="action" value="approve">許可して GitHub でログイン</button>
+        <button class="approve" type="submit" name="action" value="approve">許可して ${escapeHtml(options.server.upstreamName)} でログイン</button>
       </div>
     </form>
   </main>
