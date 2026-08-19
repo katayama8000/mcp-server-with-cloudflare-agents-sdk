@@ -13,6 +13,8 @@ MCP クライアント ──/authorize──▶ 承認画面 ──▶ GitHub �
                  ──/mcp (Bearer トークン)──▶ ツール実行
 ```
 
+シーケンス図つきの詳しい解説は [OAuth.md](./OAuth.md) を参照。
+
 ## 必要なもの
 
 - Node.js (Wrangler 実行用)
@@ -202,6 +204,7 @@ pnpm exec wrangler delete --name mcp-server-with-cloudflare-agents-sdk
 
 ## 構成
 
+- `OAuth.md` — OAuth フローの解説（mermaid 図つき）
 - `src/index.ts` — `OAuthProvider` の組み立て & `McpAgent` 実装
 - `src/github-handler.ts` — `/authorize` `/callback`（GitHub 連携）
 - `src/oauth-approval.ts` — 承認画面と、承認済みクライアントの署名付き Cookie
