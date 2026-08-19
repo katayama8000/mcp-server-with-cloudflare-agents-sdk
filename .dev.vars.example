@@ -1,0 +1,13 @@
+# Backlog スペースの URL（末尾スラッシュなし）
+#   例: https://example.backlog.com / https://example.backlog.jp
+BACKLOG_SPACE_URL=
+
+# Backlog アプリケーション (ローカル用) の値。コピーして .dev.vars を作る。
+#   スペース設定 → アプリケーション連携 → 新しいアプリケーション
+#   リダイレクト URL: http://localhost:8787/callback
+BACKLOG_CLIENT_ID=
+BACKLOG_CLIENT_SECRET=
+
+# 承認済みクライアント Cookie の署名鍵。任意のランダム文字列。
+#   openssl rand -hex 32
+COOKIE_ENCRYPTION_KEY=

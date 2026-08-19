@@ -21,5 +21,14 @@
       // SQLite-backed Durable Objects: 無料プランでも利用可能
       "new_sqlite_classes": ["MyMCP"]
     }
+  ],
+  "kv_namespaces": [
+    {
+      // OAuth のクライアント・グラント・トークンの保存先。
+      // デプロイ前に `pnpm exec wrangler kv namespace create OAUTH_KV` で作り、
+      // 出力された id をここに貼る（ローカル開発だけならこのままで動く）。
+      "binding": "OAUTH_KV",
+      "id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+    }
   ]
 }
